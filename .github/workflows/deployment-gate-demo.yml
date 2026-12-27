@@ -1,0 +1,183 @@
+name: Isolated Deployment Protection Gate Demo (AG2-03)
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  evaluate-deployment-gate:
+    name: Evaluate Receipt & Release-Authorization Gate
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      gate_state: ${{ steps.gate_pass.outputs.gate_state }}
+      receipt_sha256: ${{ steps.verify_v01.outputs.receipt-sha256 }}
+      authorizer: ${{ steps.gate_pass.outputs.authorizer }}
+    steps:
+      - name: Checkout consumer demo repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Build demo artifact & verify signed v0.1.0 bundle (HOLD)
+        shell: bash
+        run: |
+          node --test tests/widget.test.mjs
+          node scripts/build-artifact.mjs dist/artifact
+
+      - name: Emit verified v0.1.0 ZEP receipt (authorization HOLD)
+        id: verify_v01
+        uses: invariantzkaedi/zkaedi-tekmerion-action@7af594d580c990805fa4fab28c0a0f93107d0d2c # v0.1.0
+        with:
+          mode: verify
+          artifact: dist/artifact
+          manifest: evidence/manifest.json
+          signature: evidence/manifest.sig.json
+          trusted-key: evidence/demo-trust-store.json
+          policy: policies/demo-verify.policy.json
+          output: "${{ runner.temp }}/demo-receipt.json"
+
+      - name: Assert machine receipt stays HOLD
+        shell: bash
+        run: |
+          test "${{ steps.verify_v01.outputs.integrity }}" = "PASS"
+          test "${{ steps.verify_v01.outputs.authenticity }}" = "PASS"
+          test "${{ steps.verify_v01.outputs.authorization }}" = "HOLD"
+
+      - name: Checkout pinned v0.2 gate evaluator (feat/v02-integrations)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: invariantzkaedi/zkaedi-tekmerion-action
+          ref: d94ea09f2431a001fe62ba696cebc672b5f3acb7
+          path: "${{ runner.temp }}/tekmerion-v02"
+
+      - name: Negative control — reject promotion without human approval (fail-closed)
+        shell: bash
+        run: |
+          set +e
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+            --receipt "${{ runner.temp }}/demo-receipt.json" \
+            --environment isolated-staging \
+            --output "${{ runner.temp }}/gate-no-approval.json"
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+          node -e '
+            const fs = require("node:fs");
+            const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (d.state !== "rejected" || !d.reasons.includes("MISSING_HUMAN_APPROVAL")) {
+              throw new Error("Expected rejected without approval: " + JSON.stringify(d));
+            }
+          ' "${{ runner.temp }}/gate-no-approval.json"
+
+      - name: Negative control — reject signing-purpose build key approving deployment
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/gate-keys"
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" keygen --key-id ci-build-only --out-dir "${{ runner.temp }}/gate-keys"
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" keygen --key-id human-approver-1 --out-dir "${{ runner.temp }}/gate-keys"
+          node -e '
+            const fs = require("node:fs");
+            const path = require("node:path");
+            const dir = process.argv[1];
+            const bHex = fs.readFileSync(path.join(dir, "ci-build-only.pub.hex"), "utf8").trim();
+            const aHex = fs.readFileSync(path.join(dir, "human-approver-1.pub.hex"), "utf8").trim();
+            const sha = (h) => require("node:crypto").createHash("sha256").update(Buffer.from(h, "hex")).digest("hex");
+            fs.writeFileSync(path.join(dir, "auth-trust.json"), JSON.stringify({
+              schema_version: "zkaedi.zep.trust_store/0.1.0",
+              keys: [
+                { key_id: "ci-build-only", algorithm: "Ed25519", purpose: "signing", public_key_hex: bHex, public_key_sha256: sha(bHex), status: "active", valid_from_utc: "2026-01-01T00:00:00Z" },
+                { key_id: "human-approver-1", algorithm: "Ed25519", purpose: "release_authorization", public_key_hex: aHex, public_key_sha256: sha(aHex), status: "active", valid_from_utc: "2026-01-01T00:00:00Z" }
+              ]
+            }, null, 2));
+          ' "${{ runner.temp }}/gate-keys"
+
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" sign-approval \
+            --receipt "${{ runner.temp }}/demo-receipt.json" \
+            --environment isolated-staging \
+            --authorizer ci-bot \
+            --private-key "${{ runner.temp }}/gate-keys/ci-build-only.priv.pem" \
+            --public-key "${{ runner.temp }}/gate-keys/ci-build-only.pub.hex" \
+            --key-id ci-build-only \
+            --out-approval "${{ runner.temp }}/bad-approval.json" \
+            --out-sig "${{ runner.temp }}/bad-approval.sig.json"
+
+          set +e
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+            --receipt "${{ runner.temp }}/demo-receipt.json" \
+            --approval "${{ runner.temp }}/bad-approval.json" \
+            --approval-sig "${{ runner.temp }}/bad-approval.sig.json" \
+            --authorizer-key "${{ runner.temp }}/gate-keys/auth-trust.json" \
+            --environment isolated-staging \
+            --output "${{ runner.temp }}/gate-wrong-purpose.json"
+          rc=$?
+          set -e
+          test "$rc" -eq 1
+          node -e '
+            const fs = require("node:fs");
+            const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (d.state !== "rejected" || !d.reasons.some((r) => r.startsWith("KEY_PURPOSE_SEPARATION_VIOLATION"))) {
+              throw new Error("Expected KEY_PURPOSE_SEPARATION_VIOLATION: " + JSON.stringify(d));
+            }
+          ' "${{ runner.temp }}/gate-wrong-purpose.json"
+
+      - name: Positive control — approve with dedicated release_authorization key
+        id: gate_pass
+        shell: bash
+        run: |
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" sign-approval \
+            --receipt "${{ runner.temp }}/demo-receipt.json" \
+            --environment isolated-staging \
+            --authorizer invariantzkaedi \
+            --rationale "AG2-03 isolated staging gate evaluation" \
+            --private-key "${{ runner.temp }}/gate-keys/human-approver-1.priv.pem" \
+            --public-key "${{ runner.temp }}/gate-keys/human-approver-1.pub.hex" \
+            --key-id human-approver-1 \
+            --out-approval "${{ runner.temp }}/good-approval.json" \
+            --out-sig "${{ runner.temp }}/good-approval.sig.json"
+
+          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+            --receipt "${{ runner.temp }}/demo-receipt.json" \
+            --approval "${{ runner.temp }}/good-approval.json" \
+            --approval-sig "${{ runner.temp }}/good-approval.sig.json" \
+            --authorizer-key "${{ runner.temp }}/gate-keys/auth-trust.json" \
+            --environment isolated-staging \
+            --output "${{ runner.temp }}/gate-approved.json"
+
+          node -e '
+            const fs = require("node:fs");
+            const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+            if (d.state !== "approved" || d.independent_review !== "PASS") {
+              throw new Error("Expected approved gate: " + JSON.stringify(d));
+            }
+          ' "${{ runner.temp }}/gate-approved.json"
+
+          echo "gate_state=approved" >> "${GITHUB_OUTPUT}"
+          echo "authorizer=invariantzkaedi" >> "${GITHUB_OUTPUT}"
+
+  deploy-to-isolated-staging:
+    name: Promote to Isolated Staging Environment
+    needs: [evaluate-deployment-gate]
+    if: ${{ needs.evaluate-deployment-gate.outputs.gate_state == 'approved' }}
+    runs-on: ubuntu-latest
+    environment: isolated-staging
+    permissions:
+      contents: read
+    steps:
+      - name: Record isolated-staging deployment approval
+        shell: bash
+        run: |
+          {
+            echo "### AG2-03 Isolated Staging Deployment Gate — APPROVED"
+            echo ""
+            echo "- **Target Environment:** \`isolated-staging\`"
+            echo "- **Bound ZEP Receipt SHA-256:** \`${{ needs.evaluate-deployment-gate.outputs.receipt_sha256 }}\`"
+            echo "- **Authorizer:** \`${{ needs.evaluate-deployment-gate.outputs.authorizer }}\` (\`purpose=release_authorization\`)"
+            echo "- **Negative Controls Verified:** unapproved receipt rejected (\`MISSING_HUMAN_APPROVAL\`); signing-only build key rejected (\`KEY_PURPOSE_SEPARATION_VIOLATION\`)."
+          } >> "${GITHUB_STEP_SUMMARY}"
