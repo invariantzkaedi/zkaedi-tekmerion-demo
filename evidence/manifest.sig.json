@@ -1,0 +1,10 @@
+{
+  "schema_version": "zkaedi.zep.signature/0.1.0",
+  "algorithm": "Ed25519",
+  "domain_separator": "ZEP-v0.1.0-SIG\n",
+  "key_id": "demo-ci-key-v1",
+  "public_key_sha256": "352032a15515f9c0982b26d34f4bae35ad5b20d3dfb89b2e680670a16114f9fd",
+  "payload_sha256": "4d2dcb9c08271cd0e986ea876690c79ded0df758ce486334c356cedf6478bdc5",
+  "signature_hex": "ed5028d3f14c5ed88875daaf96b2c2b9e0386ad413f5b9627a65b1fa2375fd07cc14eabbc6488d0829b7dcdf0cfa9a3c5033ebb396daf0598c43e9cc345f3609",
+  "signed_at_utc": "2026-12-27T04:17:07Z"
+}

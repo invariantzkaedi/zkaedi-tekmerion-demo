@@ -1,0 +1,15 @@
+{
+  "schema_version": "zkaedi.zep.trust_store/0.1.0",
+  "keys": [
+    {
+      "key_id": "demo-ci-key-v1",
+      "algorithm": "Ed25519",
+      "purpose": "signing",
+      "public_key_hex": "d3b421e003939df92a2ca0d3bf75b5f111c75ea234d2e7c7e19abcf77607a9ea",
+      "public_key_sha256": "352032a15515f9c0982b26d34f4bae35ad5b20d3dfb89b2e680670a16114f9fd",
+      "status": "active",
+      "valid_from_utc": "2026-01-01T00:00:00Z",
+      "valid_until_utc": "2036-01-01T00:00:00Z"
+    }
+  ]
+}

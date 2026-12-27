@@ -1,0 +1,15 @@
+{
+  "schema_version": "zkaedi.zep.policy/0.1.0",
+  "policy_id": "demo-verify-policy",
+  "require_signature": true,
+  "allowed_algorithms": ["Ed25519"],
+  "trusted_key_ids": ["demo-ci-key-v1"],
+  "reject_revoked_keys": true,
+  "reject_expired_keys": true,
+  "require_non_empty_tests": true,
+  "fail_on_failed_tests": true,
+  "fail_on_skipped_tests": true,
+  "fail_on_unknowns": true,
+  "require_independent_review": false,
+  "require_authorization_for_release": true
+}

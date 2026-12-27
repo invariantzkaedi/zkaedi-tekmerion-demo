@@ -1,0 +1,56 @@
+{
+  "schema_version": "zkaedi.zep.manifest/0.1.0",
+  "manifest_id": "m-cc4d3b47e1d2c5a6",
+  "created_at_utc": "2026-12-27T04:17:07Z",
+  "subject": {
+    "name": "demo-calc-widget",
+    "kind": "directory",
+    "version": "1.0.0"
+  },
+  "artifacts": [
+    {
+      "path": "build-metadata.json",
+      "size_bytes": 114,
+      "sha256": "be7a73e8b3c4dacfc30ece78b227820c8f65097af075d66c2cc7000f7b6081e7",
+      "blake3": null
+    },
+    {
+      "path": "widget.mjs",
+      "size_bytes": 356,
+      "sha256": "fd1bdfd7ad885d15730c273c6370ebed1fdf0c7ff1360773c2a24c69561fdaf5",
+      "blake3": null
+    }
+  ],
+  "collection_sha256": "cc4d3b47e1d2c5a61ce2f39431354bb2fb82463bfc5fe1a54116b52275b5dd33",
+  "evaluator": {
+    "name": "zkaedi-tekmerion",
+    "version": "0.1.0",
+    "language": "JavaScript-ESM",
+    "entrypoint_sha256": "35596b5c021122a8704aef2be7496e761cfcbb753a8e8064668bf6e499fa9c71"
+  },
+  "environment": {
+    "os": "win32-10.0.26300",
+    "arch": "x64",
+    "runtime": "node-v26.13.1",
+    "offline": true
+  },
+  "qualification": {
+    "scope": "demo_release_verification",
+    "tests_executed": [
+      "widget_unit_test",
+      "deterministic_build_check"
+    ],
+    "passed": [
+      "widget_unit_test",
+      "deterministic_build_check"
+    ],
+    "failed": [],
+    "skipped": [],
+    "unknowns": [],
+    "status": "PASS"
+  },
+  "lineage": {
+    "parent_receipt_sha256": null,
+    "chain_seq": 0
+  }
+}

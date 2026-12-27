@@ -1,0 +1,112 @@
+name: ZKAEDI TEKMERION Consumer Demo
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  verify-consumer-bundle:
+    name: Verify Valid & Tampered Sample Artifact (Pinned v0.1.0 SHA)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout consumer demo repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      - name: Run unit tests & build deterministic sample artifact
+        shell: bash
+        run: |
+          node --test tests/widget.test.mjs
+          node scripts/build-artifact.mjs dist/artifact
+
+      - name: Demonstrate unsigned manifest generation (mode manifest-unsigned)
+        id: unsigned
+        uses: invariantzkaedi/zkaedi-tekmerion-action@7af594d580c990805fa4fab28c0a0f93107d0d2c # v0.1.0
+        with:
+          mode: manifest-unsigned
+          artifact: dist/artifact
+          output: "${{ runner.temp }}/unsigned-manifest.json"
+
+      - name: Assert unsigned manifest leaves authorization on HOLD
+        shell: bash
+        run: |
+          test "${{ steps.unsigned.outputs.integrity }}" = "PASS"
+          test "${{ steps.unsigned.outputs.authenticity }}" = "UNVERIFIED"
+          test "${{ steps.unsigned.outputs.qualification }}" = "NOT_RUN"
+          test "${{ steps.unsigned.outputs.authorization }}" = "HOLD"
+
+      - name: Verify signed sample artifact & evidence bundle (mode verify)
+        id: verify_valid
+        uses: invariantzkaedi/zkaedi-tekmerion-action@7af594d580c990805fa4fab28c0a0f93107d0d2c # v0.1.0
+        with:
+          mode: verify
+          artifact: dist/artifact
+          manifest: evidence/manifest.json
+          signature: evidence/manifest.sig.json
+          trusted-key: evidence/demo-trust-store.json
+          policy: policies/demo-verify.policy.json
+          output: "${{ runner.temp }}/valid-receipt.json"
+
+      - name: Enforce decoupled authorization (PASS verification still holds release)
+        shell: bash
+        run: |
+          test "${{ steps.verify_valid.outputs.integrity }}" = "PASS"
+          test "${{ steps.verify_valid.outputs.authenticity }}" = "PASS"
+          test "${{ steps.verify_valid.outputs.qualification }}" = "PASS"
+          test "${{ steps.verify_valid.outputs.authorization }}" = "HOLD"
+          node -e '
+            const fs = require("node:fs");
+            const r = JSON.parse(fs.readFileSync(process.env.RECEIPT, "utf8"));
+            if (r.dispositions.release_permitted !== false) {
+              throw new Error("Expected release_permitted === false");
+            }
+            console.log("Verified decoupled HOLD: authorization=" + r.dispositions.authorization + " release_permitted=" + r.dispositions.release_permitted);
+          '
+        env:
+          RECEIPT: "${{ runner.temp }}/valid-receipt.json"
+
+      - name: Create 1-byte modified artifact copy to demonstrate tamper rejection
+        shell: bash
+        run: |
+          mkdir -p "${{ runner.temp }}/tampered-artifact"
+          cp -R dist/artifact/. "${{ runner.temp }}/tampered-artifact/"
+          printf '\n// 1-byte tamper control\n' >> "${{ runner.temp }}/tampered-artifact/widget.mjs"
+
+      - name: Verify tampered artifact fails closed (expected failure)
+        id: verify_tampered
+        continue-on-error: true
+        uses: invariantzkaedi/zkaedi-tekmerion-action@7af594d580c990805fa4fab28c0a0f93107d0d2c # v0.1.0
+        with:
+          mode: verify
+          artifact: "${{ runner.temp }}/tampered-artifact"
+          manifest: evidence/manifest.json
+          signature: evidence/manifest.sig.json
+          trusted-key: evidence/demo-trust-store.json
+          policy: policies/demo-verify.policy.json
+          output: "${{ runner.temp }}/tampered-receipt.json"
+
+      - name: Assert tampered artifact failed integrity and append summary boundary note
+        shell: bash
+        run: |
+          test "${{ steps.verify_tampered.outcome }}" = "failure"
+          test "${{ steps.verify_tampered.outputs.integrity }}" = "FAIL"
+          test "${{ steps.verify_tampered.outputs.authenticity }}" = "PASS"
+          test "${{ steps.verify_tampered.outputs.authorization }}" = "HOLD"
+          {
+            echo "#### Consumer Demo Boundaries Confirmed"
+            echo ""
+            echo "- **Action Pin:** \`invariantzkaedi/zkaedi-tekmerion-action@7af594d580c990805fa4fab28c0a0f93107d0d2c\` (\`v0.1.0\`)"
+            echo "- **Valid Bundle Check:** \`integrity=${{ steps.verify_valid.outputs.integrity }}\`, \`authenticity=${{ steps.verify_valid.outputs.authenticity }}\`, \`qualification=${{ steps.verify_valid.outputs.qualification }}\`, \`authorization=${{ steps.verify_valid.outputs.authorization }}\`"
+            echo "- **1-Byte Tamper Check:** \`outcome=${{ steps.verify_tampered.outcome }}\`, \`integrity=${{ steps.verify_tampered.outputs.integrity }}\`, \`authorization=${{ steps.verify_tampered.outputs.authorization }}\`"
+            echo "- Verifying bytes and Ed25519 signatures establishes integrity and key-holder authenticity only — never software correctness or release approval."
+          } >> "${GITHUB_STEP_SUMMARY}"
