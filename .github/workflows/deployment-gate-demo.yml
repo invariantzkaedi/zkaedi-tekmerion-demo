@@ -55,13 +55,13 @@ jobs:
         with:
           repository: invariantzkaedi/zkaedi-tekmerion-action
           ref: d94ea09f2431a001fe62ba696cebc672b5f3acb7
-          path: "${{ runner.temp }}/tekmerion-v02"
+          path: "_tekmerion_v02"
 
       - name: Negative control — reject promotion without human approval (fail-closed)
         shell: bash
         run: |
           set +e
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+          node "_tekmerion_v02/src/cli.mjs" evaluate-gate \
             --receipt "${{ runner.temp }}/demo-receipt.json" \
             --environment isolated-staging \
             --output "${{ runner.temp }}/gate-no-approval.json"
@@ -80,8 +80,8 @@ jobs:
         shell: bash
         run: |
           mkdir -p "${{ runner.temp }}/gate-keys"
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" keygen --key-id ci-build-only --out-dir "${{ runner.temp }}/gate-keys"
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" keygen --key-id human-approver-1 --out-dir "${{ runner.temp }}/gate-keys"
+          node "_tekmerion_v02/src/cli.mjs" keygen --key-id ci-build-only --out-dir "${{ runner.temp }}/gate-keys"
+          node "_tekmerion_v02/src/cli.mjs" keygen --key-id human-approver-1 --out-dir "${{ runner.temp }}/gate-keys"
           node -e '
             const fs = require("node:fs");
             const path = require("node:path");
@@ -98,7 +98,7 @@ jobs:
             }, null, 2));
           ' "${{ runner.temp }}/gate-keys"
 
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" sign-approval \
+          node "_tekmerion_v02/src/cli.mjs" sign-approval \
             --receipt "${{ runner.temp }}/demo-receipt.json" \
             --environment isolated-staging \
             --authorizer ci-bot \
@@ -109,7 +109,7 @@ jobs:
             --out-sig "${{ runner.temp }}/bad-approval.sig.json"
 
           set +e
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+          node "_tekmerion_v02/src/cli.mjs" evaluate-gate \
             --receipt "${{ runner.temp }}/demo-receipt.json" \
             --approval "${{ runner.temp }}/bad-approval.json" \
             --approval-sig "${{ runner.temp }}/bad-approval.sig.json" \
@@ -131,7 +131,7 @@ jobs:
         id: gate_pass
         shell: bash
         run: |
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" sign-approval \
+          node "_tekmerion_v02/src/cli.mjs" sign-approval \
             --receipt "${{ runner.temp }}/demo-receipt.json" \
             --environment isolated-staging \
             --authorizer invariantzkaedi \
@@ -142,7 +142,7 @@ jobs:
             --out-approval "${{ runner.temp }}/good-approval.json" \
             --out-sig "${{ runner.temp }}/good-approval.sig.json"
 
-          node "${{ runner.temp }}/tekmerion-v02/src/cli.mjs" evaluate-gate \
+          node "_tekmerion_v02/src/cli.mjs" evaluate-gate \
             --receipt "${{ runner.temp }}/demo-receipt.json" \
             --approval "${{ runner.temp }}/good-approval.json" \
             --approval-sig "${{ runner.temp }}/good-approval.sig.json" \
